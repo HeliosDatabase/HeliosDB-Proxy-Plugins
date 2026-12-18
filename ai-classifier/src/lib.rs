@@ -35,18 +35,27 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
-use helios_plugin_abi::{
-    abi_exports, kv_write, read_args, write_result, PreQueryResult, QueryContext,
-};
+use helios_plugin_sdk::{kv_write, plugin_exports, plugin_hook, PreQueryResult, QueryContext};
 
-abi_exports!();
+plugin_exports!();
 
 const HINT_KEYWORDS: &[&str] = &[
-    "gpt", "claude", "gemini", "llm", "chatbot", "agent", "openai", "anthropic",
+    "gpt",
+    "claude",
+    "gemini",
+    "llm",
+    "chatbot",
+    "agent",
+    "openai",
+    "anthropic",
 ];
 
 const GENERATED_MARKERS: &[&str] = &[
-    "/* generated", "-- generated", "-- gpt-", "/* by ai", "-- by claude",
+    "/* generated",
+    "-- generated",
+    "-- gpt-",
+    "/* by ai",
+    "-- by claude",
 ];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -99,15 +108,22 @@ pub fn classify(ctx: &QueryContext) -> ClassifyResult {
         model_id = guess_model(&q);
     }
 
-    ClassifyResult { ai_traffic, agent_id, model_id }
+    ClassifyResult {
+        ai_traffic,
+        agent_id,
+        model_id,
+    }
 }
 
 /// Best-effort model guess from a lowered string. Returns the first
 /// known model substring.
 fn guess_model(s: &str) -> Option<String> {
     const MODELS: &[&str] = &[
-        "claude-opus", "claude-sonnet", "claude-haiku",
-        "gpt-4", "gpt-3.5",
+        "claude-opus",
+        "claude-sonnet",
+        "claude-haiku",
+        "gpt-4",
+        "gpt-3.5",
         "gemini",
     ];
     for m in MODELS {
@@ -122,19 +138,11 @@ fn req_key(request_id: &str, suffix: &str) -> Vec<u8> {
     format!("req:{}:{}", request_id, suffix).into_bytes()
 }
 
-#[no_mangle]
-pub extern "C" fn pre_query(ptr: i32, len: i32) -> i64 {
-    let bytes = unsafe { read_args(ptr, len) };
-    let ctx: QueryContext = match serde_json::from_slice(bytes) {
-        Ok(c) => c,
-        Err(_) => return 0,
-    };
+#[plugin_hook]
+pub fn pre_query(ctx: QueryContext) -> PreQueryResult {
     let result = classify(&ctx);
 
-    // Persist per-request so downstream plugins can read it. We don't
-    // mutate QueryContext.attributes in flight because the host
-    // doesn't currently round-trip plugin-side mutations back into
-    // the live HookContext.
+    // Persist per-request so downstream plugins can read it.
     let req_id = &ctx.hook_context.request_id;
     if result.ai_traffic {
         kv_write(&req_key(req_id, "ai_traffic"), b"true");
@@ -146,8 +154,7 @@ pub extern "C" fn pre_query(ptr: i32, len: i32) -> i64 {
         kv_write(&req_key(req_id, "model_id"), m.as_bytes());
     }
 
-    let out = serde_json::to_vec(&PreQueryResult::Continue).unwrap_or_default();
-    write_result(&out)
+    PreQueryResult::Continue
 }
 
 #[cfg(test)]
@@ -158,9 +165,7 @@ mod tests {
         let mut c = QueryContext::default();
         c.query = query.into();
         for (k, v) in attrs {
-            c.hook_context
-                .attributes
-                .insert((*k).into(), (*v).into());
+            c.hook_context.attributes.insert((*k).into(), (*v).into());
         }
         c
     }

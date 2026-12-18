@@ -1,67 +1,57 @@
 # `heliosdb-proxy-plugins` — first-party WASM plugin registry
 
 Plugins for [HeliosProxy](https://github.com/HeliosDatabase/HeliosDB-Proxy)
-shipped as WebAssembly modules. Each plugin is its own crate in this
-workspace; `cargo build --release --target wasm32-unknown-unknown` in
-any sub-directory produces a single `.wasm` artefact the proxy can load.
+shipped as signed WebAssembly (`wasm32-unknown-unknown`) modules and packed
+`.tar.gz` artefacts (`helios-plugin` CLI).
+
+## Workspace Crates
+
+| Crate | Purpose |
+|---|---|
+| `abi/` (`helios-plugin-abi`) | Low-level bump allocator, packed `i64` marshalling, host KV/crypto imports, and wire types |
+| `sdk/` (`helios-plugin-sdk`) | High-level plugin SDK with `plugin_exports!()`, `ABI_VERSION` negotiation, and `#[plugin_hook]` |
+| `sdk-macros/` (`helios-plugin-macros`) | Proc-macro crate implementing `#[plugin_hook]` |
+| `cli/` (`helios-plugin`) | Host CLI to `sign`, `pack`, `inspect`, and `verify` Ed25519-signed `.tar.gz` plugin artefacts |
 
 ## Bundles
 
 | Bundle | Plugins | Purpose |
 |---|---|---|
-| **AI/RAG** | `ai-classifier`, `token-budget`, `llm-guardrail`, `pgvector-router` | Tag LLM-generated DB traffic, enforce per-agent budgets, reject dangerous patterns, route vector queries. |
-| **Compliance** | `column-mask`, `audit-chain`, `residency-router` | Per-role column masking, hash-chained tamper-evident audit log, JWT-region routing. |
-| **Cost** | `cost-governor` | Per-tenant query-cost budgets, runaway-query auto-kill, off-peak deferral. |
+| **Cost** | `cost-governor` | Per-tenant query-cost budgets, runaway-query auto-kill, KV usage tracking (`helios-plugin-sdk`) |
+| **Compliance** | `column-mask`, `audit-chain`, `residency-router` | Per-role column masking (`helios-plugin-sdk`), SHA-256 hash-chained audit log, region routing |
+| **AI/RAG** | `ai-classifier`, `token-budget`, `llm-guardrail`, `pgvector-router` | Tag LLM-generated DB traffic (`helios-plugin-sdk`), enforce per-agent budgets, reject dangerous patterns, route vector queries |
 
-## Building
+## Building & Signing
 
 ```sh
 # Install the WASM target.
 rustup target add wasm32-unknown-unknown
 
-# Build every plugin in the workspace.
+# Run host unit tests (SDK, macro, CLI, and all plugins).
+cargo test --workspace
+
+# Build every plugin in the workspace to wasm32-unknown-unknown.
 cargo build --release --target wasm32-unknown-unknown
 
-# Outputs land at:
-# target/wasm32-unknown-unknown/release/<plugin_name>.wasm
+# Sign & pack an OCI-style plugin artefact:
+cargo run -p helios-plugin -- sign --wasm target/wasm32-unknown-unknown/release/helios_plugin_cost_governor.wasm --key dev.key --out cost-governor.sig
+cargo run -p helios-plugin -- pack --wasm target/wasm32-unknown-unknown/release/helios_plugin_cost_governor.wasm --name helios-plugin-cost-governor --version 0.1.0 --hooks pre_query,post_query --sig cost-governor.sig --out cost-governor.tar.gz
 ```
 
-Each plugin ships with a `plugin.toml` manifest that the proxy reads at
-load time. Drop the `.wasm` and `plugin.toml` into the proxy's
-`plugin_dir` (configured in `proxy.toml`) and they're picked up.
+## Authoring with `helios-plugin-sdk`
 
-## Plugin ABI
+```rust
+use helios_plugin_sdk::{plugin_exports, plugin_hook, PreQueryResult, QueryContext};
 
-The proxy hosts plugins via wasmtime. Each plugin exposes one
-exported function per hook it implements:
+plugin_exports!();
 
-| Hook | Export name | Signature |
-|---|---|---|
-| Pre-query | `pre_query` | `(ctx_ptr: i32, ctx_len: i32) -> i64` |
-| Post-query | `post_query` | `(payload_ptr: i32, payload_len: i32)` |
-| Authenticate | `authenticate` | `(req_ptr: i32, req_len: i32) -> i64` |
-| Route | `route` | `(ctx_ptr: i32, ctx_len: i32) -> i64` |
-| Rewrite | `rewrite` | `(ctx_ptr: i32, ctx_len: i32) -> i64` |
+#[plugin_hook]
+pub fn pre_query(ctx: QueryContext) -> PreQueryResult {
+    PreQueryResult::Continue
+}
+```
 
-Where `i64` returns are packed `(result_ptr << 32) | result_len` and
-the result bytes are JSON in the proxy's plugin types
-(`PreQueryResult`, `AuthResult`, `RouteResult`).
-
-A reference helper crate is planned to abstract the ABI behind a
-`#[plugin_hook]` macro — for now plugins use raw `wasm_bindgen`-free
-extern "C" exports.
-
-## Status
-
-Plugin sources are skeletons. The actual WASM execution path in the
-proxy (`src/plugins/runtime.rs::call_hook`) is currently stubbed; once
-wasmtime is wired in proper, the plugins land in order:
-
-1. `cost-governor` (T2.3) — rate-limit composition, simplest.
-2. `ai-classifier` (T2.2-P1) — heuristic SQL classifier.
-3. `column-mask` (T2.4-P1) — pre-query rewrite.
-4. `token-budget` (T2.2-P2) — depends on classifier.
-5. `llm-guardrail` (T2.2-P3) — depends on classifier.
-6. `pgvector-router` (T2.2-P4) — independent.
-7. `audit-chain` (T2.4-P2) — post-query observer with S3.
-8. `residency-router` (T2.4-P3) — needs JWT identity from auth hook.
+HeliosProxy hosts compiled `.wasm` and `.tar.gz` modules in `wasmtime`
+(`Proxy/src/plugins/runtime.rs::call_hook`) with Ed25519 trust-root
+verification, memory bounds, and fuel/epoch limits. See [ROADMAP.md](ROADMAP.md)
+for the Tier 2 SDK migration milestones across the remaining five plugins.

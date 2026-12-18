@@ -19,9 +19,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use helios_plugin_abi::{
-    abi_exports, read_args, write_result, PreQueryResult, QueryContext,
-};
+use helios_plugin_abi::{abi_exports, read_args, write_result, PreQueryResult, QueryContext};
 
 abi_exports!();
 
@@ -53,9 +51,7 @@ pub fn evaluate(sql: &str) -> Verdict {
             if LARGE_TABLES.contains(&table.as_str()) && !lower.contains(" limit ") {
                 return Verdict::Block("SELECT without LIMIT against large table");
             }
-            if TENANT_SCOPED_TABLES.contains(&table.as_str())
-                && !lower.contains("tenant_id")
-            {
+            if TENANT_SCOPED_TABLES.contains(&table.as_str()) && !lower.contains("tenant_id") {
                 return Verdict::Block("missing tenant_id filter on tenant-scoped table");
             }
         }
@@ -96,7 +92,14 @@ fn is_ai_traffic(ctx: &QueryContext) -> bool {
     if let Some(app) = ctx.hook_context.attributes.get("application_name") {
         let lower = app.to_lowercase();
         for kw in [
-            "gpt", "claude", "gemini", "llm", "chatbot", "agent", "openai", "anthropic",
+            "gpt",
+            "claude",
+            "gemini",
+            "llm",
+            "chatbot",
+            "agent",
+            "openai",
+            "anthropic",
         ] {
             if lower.contains(kw) {
                 return true;

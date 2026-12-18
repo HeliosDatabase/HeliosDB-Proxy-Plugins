@@ -15,9 +15,7 @@ extern crate alloc;
 
 use alloc::string::{String, ToString};
 
-use helios_plugin_abi::{
-    abi_exports, read_args, write_result, QueryContext, RouteResult,
-};
+use helios_plugin_abi::{abi_exports, read_args, write_result, QueryContext, RouteResult};
 
 abi_exports!();
 
@@ -85,10 +83,7 @@ mod tests {
     #[test]
     fn l2_distance_routes_to_vector() {
         let sql = "SELECT * FROM articles ORDER BY embedding <-> '[1,2,3]' LIMIT 10";
-        assert_eq!(
-            classify(sql, Some("vec")),
-            VectorRoute::Node("vec".into())
-        );
+        assert_eq!(classify(sql, Some("vec")), VectorRoute::Node("vec".into()));
     }
 
     #[test]
@@ -99,7 +94,10 @@ mod tests {
 
     #[test]
     fn no_operator_returns_default() {
-        assert_eq!(classify("SELECT * FROM t", Some("vec")), VectorRoute::Default);
+        assert_eq!(
+            classify("SELECT * FROM t", Some("vec")),
+            VectorRoute::Default
+        );
     }
 
     #[test]

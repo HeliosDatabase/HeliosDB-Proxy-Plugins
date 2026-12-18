@@ -27,8 +27,8 @@ use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
 use helios_plugin_abi::{
-    abi_exports, kv_read, kv_write, read_args, write_result, PostQueryEnvelope,
-    PreQueryResult, QueryContext,
+    abi_exports, kv_read, kv_write, read_args, write_result, PostQueryEnvelope, PreQueryResult,
+    QueryContext,
 };
 
 abi_exports!();
@@ -48,7 +48,10 @@ pub struct AgentBudget {
 #[derive(Debug, Clone)]
 pub enum BudgetDecision {
     Allow,
-    Block { reason: String, retry_after_secs: u64 },
+    Block {
+        reason: String,
+        retry_after_secs: u64,
+    },
 }
 
 pub fn check(spend: &AgentSpend, budget: &AgentBudget) -> BudgetDecision {
@@ -95,15 +98,17 @@ pub fn decide_pre_query(ctx: &QueryContext) -> PreQueryResult {
     let spend: AgentSpend = kv_read(&key_spend(&agent, &model))
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    let budget: AgentBudget = match kv_read(&key_budget(&agent, &model))
-        .and_then(|b| serde_json::from_slice(&b).ok())
-    {
-        Some(b) => b,
-        None => return PreQueryResult::Continue, // no budget configured
-    };
+    let budget: AgentBudget =
+        match kv_read(&key_budget(&agent, &model)).and_then(|b| serde_json::from_slice(&b).ok()) {
+            Some(b) => b,
+            None => return PreQueryResult::Continue, // no budget configured
+        };
     match check(&spend, &budget) {
         BudgetDecision::Allow => PreQueryResult::Continue,
-        BudgetDecision::Block { reason, retry_after_secs } => PreQueryResult::Block {
+        BudgetDecision::Block {
+            reason,
+            retry_after_secs,
+        } => PreQueryResult::Block {
             reason: format!("{} (retry in {}s)", reason, retry_after_secs),
         },
     }
@@ -129,7 +134,10 @@ pub fn observe_post_query(env: &PostQueryEnvelope) -> TokenObservation {
             kv_write(&key_spend(&agent, &model), &bytes);
         }
     }
-    TokenObservation { cost, success: env.outcome.success }
+    TokenObservation {
+        cost,
+        success: env.outcome.success,
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -172,17 +180,32 @@ mod tests {
 
     #[test]
     fn allow_under_budget() {
-        let s = AgentSpend { minute: 0.5, day: 1.0 };
-        let b = AgentBudget { minute: 1.0, day: 10.0 };
+        let s = AgentSpend {
+            minute: 0.5,
+            day: 1.0,
+        };
+        let b = AgentBudget {
+            minute: 1.0,
+            day: 10.0,
+        };
         assert!(matches!(check(&s, &b), BudgetDecision::Allow));
     }
 
     #[test]
     fn block_on_minute() {
-        let s = AgentSpend { minute: 1.5, day: 0.5 };
-        let b = AgentBudget { minute: 1.0, day: 10.0 };
+        let s = AgentSpend {
+            minute: 1.5,
+            day: 0.5,
+        };
+        let b = AgentBudget {
+            minute: 1.0,
+            day: 10.0,
+        };
         match check(&s, &b) {
-            BudgetDecision::Block { retry_after_secs, reason } => {
+            BudgetDecision::Block {
+                retry_after_secs,
+                reason,
+            } => {
                 assert_eq!(retry_after_secs, 60);
                 assert!(reason.contains("minute"));
             }
@@ -192,10 +215,19 @@ mod tests {
 
     #[test]
     fn day_takes_precedence_over_minute() {
-        let s = AgentSpend { minute: 5.0, day: 50.0 };
-        let b = AgentBudget { minute: 1.0, day: 10.0 };
+        let s = AgentSpend {
+            minute: 5.0,
+            day: 50.0,
+        };
+        let b = AgentBudget {
+            minute: 1.0,
+            day: 10.0,
+        };
         match check(&s, &b) {
-            BudgetDecision::Block { retry_after_secs, reason } => {
+            BudgetDecision::Block {
+                retry_after_secs,
+                reason,
+            } => {
                 assert_eq!(retry_after_secs, 86_400);
                 assert!(reason.contains("daily"));
             }
@@ -230,8 +262,14 @@ mod tests {
 
     #[test]
     fn key_format_includes_agent_and_model() {
-        assert_eq!(key_spend("rag-bot", "claude"), b"agent:rag-bot:claude:spend");
-        assert_eq!(key_budget("rag-bot", "claude"), b"agent:rag-bot:claude:budget");
+        assert_eq!(
+            key_spend("rag-bot", "claude"),
+            b"agent:rag-bot:claude:spend"
+        );
+        assert_eq!(
+            key_budget("rag-bot", "claude"),
+            b"agent:rag-bot:claude:budget"
+        );
     }
 
     #[test]

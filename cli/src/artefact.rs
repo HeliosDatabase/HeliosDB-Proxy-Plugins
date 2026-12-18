@@ -42,19 +42,21 @@ pub fn pack(inputs: &PackInputs, out_path: &Path) -> Result<Manifest> {
     let wasm_bytes = fs::read(inputs.wasm_path)
         .with_context(|| format!("read wasm {}", inputs.wasm_path.display()))?;
     if wasm_bytes.len() < 8 || &wasm_bytes[0..4] != b"\x00asm" {
-        bail!("{} is not a valid WASM binary (magic mismatch)", inputs.wasm_path.display());
+        bail!(
+            "{} is not a valid WASM binary (magic mismatch)",
+            inputs.wasm_path.display()
+        );
     }
     let wasm_sha256 = sha256_hex(&wasm_bytes);
 
-    let (sig_bytes, signature_sha256, signature_algorithm) =
-        if let Some(p) = inputs.signature_path {
-            let raw = fs::read(p)
-                .with_context(|| format!("read signature {}", p.display()))?;
-            let sig_hash = sha256_hex(&raw);
-            (Some(raw), Some(sig_hash), Some("ed25519".to_string()))
-        } else {
-            (None, None, None)
-        };
+    let (sig_bytes, signature_sha256, signature_algorithm) = if let Some(p) = inputs.signature_path
+    {
+        let raw = fs::read(p).with_context(|| format!("read signature {}", p.display()))?;
+        let sig_hash = sha256_hex(&raw);
+        (Some(raw), Some(sig_hash), Some("ed25519".to_string()))
+    } else {
+        (None, None, None)
+    };
 
     let manifest = Manifest {
         schema_version: SCHEMA_VERSION.to_string(),
@@ -68,14 +70,13 @@ pub fn pack(inputs: &PackInputs, out_path: &Path) -> Result<Manifest> {
         signature_algorithm,
         packed_at: now_rfc3339(),
     };
-    let manifest_json = serde_json::to_vec_pretty(&manifest)
-        .context("serialise manifest")?;
+    let manifest_json = serde_json::to_vec_pretty(&manifest).context("serialise manifest")?;
 
     // Build the tarball. Entry order is fixed: manifest first so a
     // streaming reader can short-circuit on schema mismatch before
     // touching the wasm body.
-    let out_file = File::create(out_path)
-        .with_context(|| format!("create {}", out_path.display()))?;
+    let out_file =
+        File::create(out_path).with_context(|| format!("create {}", out_path.display()))?;
     let gz = GzEncoder::new(out_file, Compression::default());
     let mut tar = tar::Builder::new(gz);
 
@@ -101,8 +102,7 @@ pub struct UnpackedArtefact {
 
 /// Read a `.tar.gz` artefact off disk.
 pub fn unpack(path: &Path) -> Result<UnpackedArtefact> {
-    let bytes = fs::read(path)
-        .with_context(|| format!("read {}", path.display()))?;
+    let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
     let gz = GzDecoder::new(Cursor::new(bytes));
     let mut archive = tar::Archive::new(gz);
 
@@ -121,8 +121,7 @@ pub fn unpack(path: &Path) -> Result<UnpackedArtefact> {
         entry.read_to_end(&mut buf).context("read entry body")?;
         match entry_path.as_str() {
             ENTRY_MANIFEST => {
-                let m: Manifest =
-                    serde_json::from_slice(&buf).context("parse manifest.json")?;
+                let m: Manifest = serde_json::from_slice(&buf).context("parse manifest.json")?;
                 if !m.schema_version_compatible() {
                     bail!(
                         "incompatible artefact schema version {} (this CLI supports {})",
@@ -156,7 +155,11 @@ pub fn unpack(path: &Path) -> Result<UnpackedArtefact> {
         );
     }
 
-    Ok(UnpackedArtefact { manifest, wasm, signature })
+    Ok(UnpackedArtefact {
+        manifest,
+        wasm,
+        signature,
+    })
 }
 
 /// Verify a packed artefact's signature against a trust root
@@ -213,7 +216,10 @@ pub fn verify(art: &UnpackedArtefact, trust_root: &Path) -> Result<String> {
             return Ok(label);
         }
     }
-    bail!("signature did not match any trusted key in {}", trust_root.display())
+    bail!(
+        "signature did not match any trusted key in {}",
+        trust_root.display()
+    )
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -225,11 +231,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
     s
 }
 
-fn write_tar_entry<W: Write>(
-    tar: &mut tar::Builder<W>,
-    name: &str,
-    bytes: &[u8],
-) -> Result<()> {
+fn write_tar_entry<W: Write>(tar: &mut tar::Builder<W>, name: &str, bytes: &[u8]) -> Result<()> {
     let mut header = tar::Header::new_gnu();
     header.set_path(name).context("set entry path")?;
     header.set_size(bytes.len() as u64);
@@ -277,7 +279,20 @@ fn epoch_to_ymdhms(mut secs: i64) -> (i32, u32, u32, u32, u32, u32) {
             break;
         }
     }
-    let days_in_month = [31, if is_leap(year) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let days_in_month = [
+        31,
+        if is_leap(year) { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
     let mut month = 1;
     let mut remaining = days as u32;
     for &dim in &days_in_month {
@@ -365,7 +380,10 @@ mod tests {
         let unpacked = unpack(&out_path).unwrap();
         assert_eq!(unpacked.signature.as_deref(), Some(&b"AAAA"[..]));
         assert!(unpacked.manifest.signature_sha256.is_some());
-        assert_eq!(unpacked.manifest.signature_algorithm.as_deref(), Some("ed25519"));
+        assert_eq!(
+            unpacked.manifest.signature_algorithm.as_deref(),
+            Some("ed25519")
+        );
     }
 
     #[test]

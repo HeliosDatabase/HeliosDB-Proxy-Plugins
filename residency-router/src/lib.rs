@@ -21,9 +21,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
-use helios_plugin_abi::{
-    abi_exports, kv_read, read_args, write_result, QueryContext, RouteResult,
-};
+use helios_plugin_abi::{abi_exports, kv_read, read_args, write_result, QueryContext, RouteResult};
 
 abi_exports!();
 
@@ -47,10 +45,7 @@ pub struct ResidencyConfig {
     pub enforce: bool,
 }
 
-pub fn decide(
-    user_region: Option<&str>,
-    cfg: &ResidencyConfig,
-) -> ResidencyDecision {
+pub fn decide(user_region: Option<&str>, cfg: &ResidencyConfig) -> ResidencyDecision {
     let region = match user_region {
         Some(r) if !r.is_empty() => r,
         _ => return ResidencyDecision::NoRequirement,
@@ -74,7 +69,10 @@ fn load_config() -> ResidencyConfig {
     let enforce: bool = kv_read(b"enforce")
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or(false);
-    ResidencyConfig { region_map: map, enforce }
+    ResidencyConfig {
+        region_map: map,
+        enforce,
+    }
 }
 
 fn user_region_from(ctx: &QueryContext) -> Option<String> {
@@ -155,7 +153,10 @@ mod tests {
     #[test]
     fn no_user_region_means_no_requirement() {
         assert_eq!(decide(None, &cfg(true)), ResidencyDecision::NoRequirement);
-        assert_eq!(decide(Some(""), &cfg(true)), ResidencyDecision::NoRequirement);
+        assert_eq!(
+            decide(Some(""), &cfg(true)),
+            ResidencyDecision::NoRequirement
+        );
     }
 
     #[test]

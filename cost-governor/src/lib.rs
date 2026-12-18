@@ -34,16 +34,15 @@
 extern crate alloc;
 
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
-use helios_plugin_abi::{
-    abi_exports, kv_read, kv_write, read_args, write_result, PostQueryEnvelope,
-    PreQueryResult, QueryContext,
+use helios_plugin_sdk::{
+    kv_read, kv_write, plugin_exports, plugin_hook, PostQueryEnvelope, PreQueryResult, QueryContext,
 };
 
-abi_exports!();
+plugin_exports!();
 
 const ALPHA_PER_ROW: f64 = 1e-6;
 const BETA_PER_MS: f64 = 1e-3;
@@ -65,7 +64,10 @@ pub struct TenantBudget {
 #[derive(Debug, Clone)]
 pub enum BudgetDecision {
     Allow,
-    Block { reason: String, retry_after_secs: u64 },
+    Block {
+        reason: String,
+        retry_after_secs: u64,
+    },
 }
 
 pub fn check_budget(usage: &TenantUsage, budget: &TenantBudget) -> BudgetDecision {
@@ -104,7 +106,10 @@ pub fn estimate_cost(rows_scanned: u64, wall_time_ms: u64) -> f64 {
 }
 
 fn tenant_id_from(ctx: &QueryContext) -> Option<&str> {
-    ctx.hook_context.attributes.get("tenant_id").map(|s| s.as_str())
+    ctx.hook_context
+        .attributes
+        .get("tenant_id")
+        .map(|s| s.as_str())
 }
 
 fn key_usage(tenant: &str) -> Vec<u8> {
@@ -125,15 +130,17 @@ pub fn decide_pre_query(ctx: &QueryContext) -> PreQueryResult {
     let usage: TenantUsage = kv_read(&key_usage(tenant))
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    let budget: TenantBudget = match kv_read(&key_budget(tenant))
-        .and_then(|b| serde_json::from_slice(&b).ok())
-    {
-        Some(b) => b,
-        None => return PreQueryResult::Continue,
-    };
+    let budget: TenantBudget =
+        match kv_read(&key_budget(tenant)).and_then(|b| serde_json::from_slice(&b).ok()) {
+            Some(b) => b,
+            None => return PreQueryResult::Continue,
+        };
     match check_budget(&usage, &budget) {
         BudgetDecision::Allow => PreQueryResult::Continue,
-        BudgetDecision::Block { reason, retry_after_secs } => PreQueryResult::Block {
+        BudgetDecision::Block {
+            reason,
+            retry_after_secs,
+        } => PreQueryResult::Block {
             reason: format!("{} (retry in {}s)", reason, retry_after_secs),
         },
     }
@@ -176,36 +183,14 @@ pub struct CostObservation {
 // WASM exports
 // ---------------------------------------------------------------------------
 
-#[no_mangle]
-pub extern "C" fn pre_query(ptr: i32, len: i32) -> i64 {
-    let bytes = unsafe { read_args(ptr, len) };
-    let ctx: QueryContext = match serde_json::from_slice(bytes) {
-        Ok(c) => c,
-        Err(e) => {
-            return write_result(
-                serde_json::to_vec(&PreQueryResult::Block {
-                    reason: format!("cost-governor: invalid QueryContext: {}", e),
-                })
-                .unwrap_or_default()
-                .as_slice(),
-            )
-        }
-    };
-    let decision = decide_pre_query(&ctx);
-    let bytes = serde_json::to_vec(&decision).unwrap_or_default();
-    write_result(&bytes)
+#[plugin_hook]
+pub fn pre_query(ctx: QueryContext) -> PreQueryResult {
+    decide_pre_query(&ctx)
 }
 
-#[no_mangle]
-pub extern "C" fn post_query(ptr: i32, len: i32) -> i64 {
-    let bytes = unsafe { read_args(ptr, len) };
-    let env: PostQueryEnvelope = match serde_json::from_slice(bytes) {
-        Ok(c) => c,
-        Err(_) => return 0,
-    };
-    let obs = observe_post_query(&env);
-    let out = serde_json::to_vec(&obs).unwrap_or_default();
-    write_result(&out)
+#[plugin_hook]
+pub fn post_query(env: PostQueryEnvelope) -> CostObservation {
+    observe_post_query(&env)
 }
 
 #[cfg(test)]
@@ -230,14 +215,25 @@ mod tests {
             .insert("tenant_id".into(), "t1".into());
         match decide_pre_query(&ctx) {
             PreQueryResult::Continue => {}
-            other => panic!("expected Continue (missing budget ⇒ allow), got {:?}", other),
+            other => panic!(
+                "expected Continue (missing budget ⇒ allow), got {:?}",
+                other
+            ),
         }
     }
 
     #[test]
     fn check_budget_allows_under_threshold() {
-        let u = TenantUsage { minute: 0.5, hour: 1.0, day: 5.0 };
-        let b = TenantBudget { minute: 1.0, hour: 10.0, day: 100.0 };
+        let u = TenantUsage {
+            minute: 0.5,
+            hour: 1.0,
+            day: 5.0,
+        };
+        let b = TenantBudget {
+            minute: 1.0,
+            hour: 10.0,
+            day: 100.0,
+        };
         match check_budget(&u, &b) {
             BudgetDecision::Allow => {}
             BudgetDecision::Block { reason, .. } => panic!("unexpected Block: {}", reason),
@@ -246,10 +242,21 @@ mod tests {
 
     #[test]
     fn check_budget_blocks_minute() {
-        let u = TenantUsage { minute: 1.5, hour: 1.5, day: 5.0 };
-        let b = TenantBudget { minute: 1.0, hour: 10.0, day: 100.0 };
+        let u = TenantUsage {
+            minute: 1.5,
+            hour: 1.5,
+            day: 5.0,
+        };
+        let b = TenantBudget {
+            minute: 1.0,
+            hour: 10.0,
+            day: 100.0,
+        };
         match check_budget(&u, &b) {
-            BudgetDecision::Block { retry_after_secs, reason } => {
+            BudgetDecision::Block {
+                retry_after_secs,
+                reason,
+            } => {
                 assert_eq!(retry_after_secs, 60);
                 assert!(reason.contains("minute"));
             }
@@ -259,10 +266,21 @@ mod tests {
 
     #[test]
     fn check_budget_day_takes_precedence_over_minute() {
-        let u = TenantUsage { minute: 0.0, hour: 0.0, day: 200.0 };
-        let b = TenantBudget { minute: 1.0, hour: 10.0, day: 100.0 };
+        let u = TenantUsage {
+            minute: 0.0,
+            hour: 0.0,
+            day: 200.0,
+        };
+        let b = TenantBudget {
+            minute: 1.0,
+            hour: 10.0,
+            day: 100.0,
+        };
         match check_budget(&u, &b) {
-            BudgetDecision::Block { retry_after_secs, reason } => {
+            BudgetDecision::Block {
+                retry_after_secs,
+                reason,
+            } => {
                 assert_eq!(retry_after_secs, 86_400);
                 assert!(reason.contains("daily"));
             }
@@ -280,10 +298,10 @@ mod tests {
     fn observe_returns_estimated_cost_from_envelope() {
         let env = PostQueryEnvelope {
             query_context: QueryContext::default(),
-            outcome: helios_plugin_abi::PostQueryOutcome {
+            outcome: helios_plugin_sdk::PostQueryOutcome {
                 success: true,
                 target_node: Some("primary".into()),
-                elapsed_us: 2_000_000, // 2 s = 2000 ms
+                elapsed_us: 2_000_000,  // 2 s = 2000 ms
                 response_bytes: 64_000, // ≈ 1000 rows at 64 b avg
                 error: None,
             },

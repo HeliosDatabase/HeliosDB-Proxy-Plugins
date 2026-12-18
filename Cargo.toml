@@ -2,6 +2,8 @@
 resolver = "2"
 members = [
     "abi",
+    "sdk",
+    "sdk-macros",
     "ai-classifier",
     "audit-chain",
     "cli",
@@ -12,10 +14,11 @@ members = [
     "residency-router",
     "token-budget",
 ]
-# `cli/` is a host binary (not a wasm plugin) — exclude from the
-# default workspace `cargo build --target wasm32-...` runs.
+# `cli/` and `sdk-macros/` are host-target crates — exclude them from default
+# `cargo build --target wasm32-unknown-unknown` plugin builds.
 default-members = [
     "abi",
+    "sdk",
     "ai-classifier",
     "audit-chain",
     "column-mask",
@@ -30,27 +33,20 @@ default-members = [
 version    = "0.1.0"
 edition    = "2021"
 license    = "Apache-2.0"
-repository = "https://github.com/dimensigon/HDB-HeliosDB-Proxy-Plugins"
+repository = "https://github.com/HeliosDatabase/HeliosDB-Proxy-Plugins"
 rust-version = "1.75"
 
 [workspace.dependencies]
-# Plugins are compiled to wasm32-unknown-unknown — the proxy hosts them
-# via wasmtime. We keep dependencies thin to minimise .wasm size, but
-# default to std features for ergonomic use of HashMap and friends.
-# Plugins that need a true no_std build can override.
 serde      = { version = "1", features = ["derive"] }
 serde_json = { version = "1" }
+tempfile   = "3"
 
-# Test-only: tempdirs for the CLI integration tests so signature +
-# artefact scaffolding stays scoped.
-tempfile = "3"
-
-# Shared ABI: alloc/dealloc + i64 packing + mirror types for the proxy's
-# QueryContext / PreQueryResult / PostQueryOutcome serde shapes.
-helios-plugin-abi = { path = "abi", version = "0.1.0" }
+helios-plugin-abi    = { path = "abi", version = "0.1.0" }
+helios-plugin-macros = { path = "sdk-macros", version = "0.1.0" }
+helios-plugin-sdk    = { path = "sdk", version = "0.1.0" }
 
 [profile.release]
-opt-level     = "z"          # size-optimised wasm
+opt-level     = "z"
 lto           = true
 codegen-units = 1
 panic         = "abort"

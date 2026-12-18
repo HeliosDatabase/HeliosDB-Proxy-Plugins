@@ -11,4 +11,4 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 serde             = { workspace = true }
 serde_json        = { workspace = true }
-helios-plugin-abi = { workspace = true }
+helios-plugin-sdk = { workspace = true }

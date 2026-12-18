@@ -34,10 +34,10 @@
 #![cfg_attr(not(test), no_std)]
 extern crate alloc as core_alloc;
 
-use core_alloc::string::String;
-use core_alloc::vec::Vec;
-use core_alloc::vec;
 use core_alloc::collections::BTreeMap;
+use core_alloc::string::String;
+use core_alloc::vec;
+use core_alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 

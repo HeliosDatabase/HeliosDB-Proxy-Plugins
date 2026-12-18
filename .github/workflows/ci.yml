@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --check
+
+  cargo-deny:
+    name: cargo-deny audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-deny
+      - run: cargo deny check --all-features --locked
+
+  test-and-wasm:
+    name: Host tests + wasm32 build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Run host unit & CLI tests
+        run: cargo test --workspace
+      - name: Build all WASM plugins (wasm32-unknown-unknown)
+        run: cargo build --release --target wasm32-unknown-unknown
+      - name: Smoke pack & verify signed plugin artefact
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/plugin-smoke/trust
+          python3 - <<'PY'
+          import base64
+          from pathlib import Path
+          # Deterministic CI smoke test seed (not a production key)
+          seed = bytes(range(1, 33))
+          Path("/tmp/plugin-smoke/test.key").write_text(base64.b64encode(seed).decode())
+          PY
+          cargo run -p helios-plugin -- sign             --wasm target/wasm32-unknown-unknown/release/helios_plugin_cost_governor.wasm             --key /tmp/plugin-smoke/test.key             --out /tmp/plugin-smoke/cost-governor.sig
+          cargo run -p helios-plugin -- pack             --wasm target/wasm32-unknown-unknown/release/helios_plugin_cost_governor.wasm             --name helios-plugin-cost-governor             --version 0.1.0             --hooks pre_query,post_query             --sig /tmp/plugin-smoke/cost-governor.sig             --out /tmp/plugin-smoke/cost-governor.tar.gz
+          cargo run -p helios-plugin -- inspect /tmp/plugin-smoke/cost-governor.tar.gz

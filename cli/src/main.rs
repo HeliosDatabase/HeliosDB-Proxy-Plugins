@@ -67,9 +67,7 @@ enum Cmd {
     },
 
     /// Print the manifest of an existing artefact.
-    Inspect {
-        artefact: PathBuf,
-    },
+    Inspect { artefact: PathBuf },
 
     /// Verify the signature of an artefact against a trust root
     /// (directory of `*.pub` files, base64 raw Ed25519 keys).
@@ -77,6 +75,25 @@ enum Cmd {
         artefact: PathBuf,
         #[arg(long)]
         trust_root: PathBuf,
+    },
+
+    /// Sign a `.wasm` module with a 32-byte base64 or 64-hex Ed25519 seed key,
+    /// writing the base64 signature to `--out`.
+    Sign {
+        #[arg(long)]
+        wasm: PathBuf,
+        #[arg(long)]
+        key: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+
+    /// Derive the base64 Ed25519 `.pub` key from a 32-byte seed file.
+    Pubkey {
+        #[arg(long)]
+        key: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
     },
 }
 
@@ -117,11 +134,60 @@ fn main() -> Result<()> {
             let json = serde_json::to_string_pretty(&unpacked.manifest)?;
             println!("{}", json);
         }
-        Cmd::Verify { artefact: path, trust_root } => {
+        Cmd::Verify {
+            artefact: path,
+            trust_root,
+        } => {
             let unpacked = artefact::unpack(&path).context("unpack")?;
-            let label = artefact::verify(&unpacked, &trust_root)
-                .context("verify")?;
+            let label = artefact::verify(&unpacked, &trust_root).context("verify")?;
             println!("OK — signed by {}", label);
+        }
+        Cmd::Sign { wasm, key, out } => {
+            use base64::Engine as _;
+            use ed25519_dalek::{Signer, SigningKey};
+            let wasm_bytes =
+                std::fs::read(&wasm).with_context(|| format!("read {}", wasm.display()))?;
+            let raw_key =
+                std::fs::read_to_string(&key).with_context(|| format!("read {}", key.display()))?;
+            let trimmed = raw_key.trim();
+            let seed_bytes =
+                if trimmed.len() == 64 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+                    (0..32)
+                        .map(|i| u8::from_str_radix(&trimmed[i * 2..i * 2 + 2], 16))
+                        .collect::<std::result::Result<Vec<u8>, _>>()
+                        .context("decode hex key")?
+                } else {
+                    base64::engine::general_purpose::STANDARD
+                        .decode(trimmed)
+                        .context("decode base64 key")?
+                };
+            let seed: [u8; 32] = seed_bytes
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("Ed25519 seed must be 32 bytes"))?;
+            let signing_key = SigningKey::from_bytes(&seed);
+            let sig = signing_key.sign(&wasm_bytes);
+            let sig_b64 = base64::engine::general_purpose::STANDARD.encode(sig.to_bytes());
+            std::fs::write(&out, format!("{}\n", sig_b64))
+                .with_context(|| format!("write {}", out.display()))?;
+            println!("signed {} -> {}", wasm.display(), out.display());
+        }
+        Cmd::Pubkey { key, out } => {
+            use base64::Engine as _;
+            use ed25519_dalek::SigningKey;
+            let raw_key =
+                std::fs::read_to_string(&key).with_context(|| format!("read {}", key.display()))?;
+            let seed_bytes = base64::engine::general_purpose::STANDARD
+                .decode(raw_key.trim())
+                .context("decode base64 key")?;
+            let seed: [u8; 32] = seed_bytes
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("Ed25519 seed must be 32 bytes"))?;
+            let signing_key = SigningKey::from_bytes(&seed);
+            let pub_b64 = base64::engine::general_purpose::STANDARD
+                .encode(signing_key.verifying_key().as_bytes());
+            std::fs::write(&out, format!("{}\n", pub_b64))
+                .with_context(|| format!("write {}", out.display()))?;
+            println!("wrote pubkey {}", out.display());
         }
     }
     Ok(())

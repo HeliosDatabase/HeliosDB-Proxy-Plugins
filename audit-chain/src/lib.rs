@@ -23,8 +23,7 @@ use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
 use helios_plugin_abi::{
-    abi_exports, kv_read, kv_write, read_args, sha256_digest_hex, write_result,
-    PostQueryEnvelope,
+    abi_exports, kv_read, kv_write, read_args, sha256_digest_hex, write_result, PostQueryEnvelope,
 };
 
 abi_exports!();
@@ -91,12 +90,22 @@ fn store_tail_hash(hash: &str) {
 }
 
 /// Build the audit record for the given envelope. Pure — does no IO.
-pub fn build_record(env: &PostQueryEnvelope, seq: u64, prev_hash: String, now_iso: String) -> AuditRecord {
+pub fn build_record(
+    env: &PostQueryEnvelope,
+    seq: u64,
+    prev_hash: String,
+    now_iso: String,
+) -> AuditRecord {
     AuditRecord {
         seq,
         timestamp: now_iso,
         prev_hash,
-        client_ip: env.query_context.hook_context.attributes.get("client_ip").cloned(),
+        client_ip: env
+            .query_context
+            .hook_context
+            .attributes
+            .get("client_ip")
+            .cloned(),
         identity: env.query_context.hook_context.identity.clone(),
         query_fingerprint: if env.query_context.normalized.is_empty() {
             env.query_context.query.clone()

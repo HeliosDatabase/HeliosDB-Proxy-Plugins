@@ -31,11 +31,9 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
-use helios_plugin_abi::{
-    abi_exports, kv_read, read_args, write_result, PreQueryResult, QueryContext,
-};
+use helios_plugin_sdk::{kv_read, plugin_exports, plugin_hook, PreQueryResult, QueryContext};
 
-abi_exports!();
+plugin_exports!();
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MaskRule {
@@ -94,11 +92,13 @@ pub fn apply_rules(sql: &str, rules: &[MaskRule], user_roles: &[&str]) -> (Strin
         // text. Only replaces whole-word bare references.
         let target = rule.column.as_str();
         if let Some(idx) = find_word(&out, target) {
-            let replacement = format!(
-                "{}({}) AS {}",
-                rule.mask_function, target, target
+            let replacement = format!("{}({}) AS {}", rule.mask_function, target, target);
+            out = format!(
+                "{}{}{}",
+                &out[..idx],
+                replacement,
+                &out[idx + target.len()..]
             );
-            out = format!("{}{}{}", &out[..idx], replacement, &out[idx + target.len()..]);
             changed = true;
         }
     }
@@ -139,34 +139,25 @@ fn parse_roles(ctx: &QueryContext) -> Vec<String> {
         .unwrap_or_default()
 }
 
-#[no_mangle]
-pub extern "C" fn pre_query(ptr: i32, len: i32) -> i64 {
-    let bytes = unsafe { read_args(ptr, len) };
-    let ctx: QueryContext = match serde_json::from_slice(bytes) {
-        Ok(c) => c,
-        Err(_) => return 0,
-    };
-
+#[plugin_hook]
+pub fn pre_query(ctx: QueryContext) -> PreQueryResult {
     let rules: Vec<MaskRule> = kv_read(b"rules")
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
 
     if rules.is_empty() {
-        let out = serde_json::to_vec(&PreQueryResult::Continue).unwrap_or_default();
-        return write_result(&out);
+        return PreQueryResult::Continue;
     }
 
     let role_strings = parse_roles(&ctx);
     let role_refs: Vec<&str> = role_strings.iter().map(|s| s.as_str()).collect();
     let (rewritten, changed) = apply_rules(&ctx.query, &rules, &role_refs);
 
-    let result = if changed {
+    if changed {
         PreQueryResult::Rewrite { sql: rewritten }
     } else {
         PreQueryResult::Continue
-    };
-    let bytes = serde_json::to_vec(&result).unwrap_or_default();
-    write_result(&bytes)
+    }
 }
 
 #[cfg(test)]
@@ -209,10 +200,7 @@ mod tests {
     #[test]
     fn case_insensitive_table_column_role_match() {
         assert_eq!(mask_for(&rules(), "Users", "SSN", &[]), Some("mask_ssn"));
-        assert_eq!(
-            mask_for(&rules(), "users", "ssn", &["PII_READER"]),
-            None
-        );
+        assert_eq!(mask_for(&rules(), "users", "ssn", &["PII_READER"]), None);
     }
 
     #[test]

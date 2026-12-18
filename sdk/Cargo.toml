@@ -1,0 +1,12 @@
+[package]
+name        = "helios-plugin-sdk"
+version     = { workspace = true }
+edition     = { workspace = true }
+license     = { workspace = true }
+description = "Ergonomic Rust SDK and #[plugin_hook] macro for HeliosProxy WASM plugins"
+
+[dependencies]
+helios-plugin-abi    = { workspace = true }
+helios-plugin-macros = { workspace = true }
+serde                = { workspace = true }
+serde_json           = { workspace = true }
