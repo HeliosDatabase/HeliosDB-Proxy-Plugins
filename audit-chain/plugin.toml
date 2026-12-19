@@ -1,9 +1,10 @@
 name        = "helios-plugin-audit-chain"
 version     = "0.1.0"
-description = "Hash-chained tamper-evident audit log; compatible with RFC-3161 timestamping"
+description = "Hash-chained tamper-evident audit log with SHA-256 verification and ring-buffer compaction"
 author      = "HeliosProxy contributors"
 license     = "Apache-2.0"
 hooks       = ["post_query"]
-permissions = ["http_post", "kv_read", "kv_write"]
+# Note: external S3/GCS/HTTP/RFC-3161 sink flushing awaits a host sink import in HeliosDB-Proxy.
+permissions = ["kv_read", "kv_write", "kv_delete"]
 min_memory  = 1048576
 max_memory  = 16777216

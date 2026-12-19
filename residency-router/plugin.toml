@@ -1,9 +1,9 @@
 name        = "helios-plugin-residency-router"
 version     = "0.1.0"
-description = "Per-user data-residency routing — extracts region from JWT, blocks cross-region reads"
+description = "Region and tenant data-residency routing with cross-region block enforcement"
 author      = "HeliosProxy contributors"
 license     = "Apache-2.0"
 hooks       = ["route"]
-permissions = []
+permissions = ["kv_read"]
 min_memory  = 1048576
 max_memory  = 16777216

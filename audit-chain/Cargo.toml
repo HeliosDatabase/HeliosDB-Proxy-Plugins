@@ -3,7 +3,7 @@ name        = "helios-plugin-audit-chain"
 version     = { workspace = true }
 edition     = { workspace = true }
 license     = { workspace = true }
-description = "Hash-chained tamper-evident audit log; compatible with RFC-3161 timestamping"
+description = "Hash-chained tamper-evident audit log with SHA-256 verification and ring-buffer compaction"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -11,4 +11,9 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 serde             = { workspace = true }
 serde_json        = { workspace = true }
-helios-plugin-abi = { workspace = true }
+helios-plugin-sdk = { workspace = true }
+
+# On host targets use real SHA-256 directly; on wasm32 delegate to the host's
+# env.sha256_hex import to keep the .wasm module minimal.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sha2 = { version = "0.10", default-features = false }

@@ -1,9 +1,9 @@
 name        = "helios-plugin-pgvector-router"
 version     = "0.1.0"
-description = "Detect pgvector similarity queries and route to vector-specialised replicas"
+description = "Detect pgvector similarity queries and route to vector-capable replica pools"
 author      = "HeliosProxy contributors"
 license     = "Apache-2.0"
 hooks       = ["route"]
-permissions = []
+permissions = ["kv_read"]
 min_memory  = 1048576
 max_memory  = 16777216

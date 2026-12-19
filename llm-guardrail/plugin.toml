@@ -1,10 +1,10 @@
 name        = "helios-plugin-llm-guardrail"
 version     = "0.1.0"
-description = "Reject dangerous LLM-sourced SQL (DROP, missing tenant filter, unbounded SELECT)"
+description = "Prompt-injection, PII, secret, and destructive SQL guardrail for LLM-sourced traffic"
 author      = "HeliosProxy contributors"
 license     = "Apache-2.0"
 hooks       = ["pre_query"]
-permissions = []
+permissions = ["kv_read"]
 min_memory  = 1048576
 max_memory  = 16777216
 priority    = 40

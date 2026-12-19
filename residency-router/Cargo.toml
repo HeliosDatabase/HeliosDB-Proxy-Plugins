@@ -3,7 +3,7 @@ name        = "helios-plugin-residency-router"
 version     = { workspace = true }
 edition     = { workspace = true }
 license     = { workspace = true }
-description = "Per-user data-residency routing — extracts region from JWT, blocks cross-region reads"
+description = "Region and tenant data-residency routing with cross-region block enforcement"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -11,4 +11,4 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 serde             = { workspace = true }
 serde_json        = { workspace = true }
-helios-plugin-abi = { workspace = true }
+helios-plugin-sdk = { workspace = true }
